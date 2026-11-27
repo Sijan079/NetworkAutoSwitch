@@ -131,7 +131,9 @@ sealed class TrayContext : ApplicationContext
         _engine.SameNetworkChanged += same => { if (same && !_stopping) _ui.BeginInvoke(() => NotifyAlways("Your main and backup connections are on the same network. If it fails, you have no backup.", ToolTipIcon.Warning)); };
         _engine.MainProtectionChanged += on => { if (on && _engine.MainProtectionAlarm && !_stopping) _ui.BeginInvoke(() => NotifyAlways("Your main connection is on a backup network (your phone?). Mobile data may be in use. Open the dashboard to fix it.", ToolTipIcon.Warning)); };
         _engine.NetworkNeedsLabel += net => { if (!_stopping) _ui.BeginInvoke(() => AskNetworkRole(net)); };
-        _engine.WatchdogBlocked += a => { if (!_stopping) _ui.BeginInvoke(() => Notify($"{a.Rule} was downloading, so it is blocked on the backup. Click here to unblock it.", ToolTipIcon.Warning, "Activity")); };
+        _engine.WatchdogBlocked += a => { if (!_stopping) _ui.BeginInvoke(() => Notify(_engine.IsSlowed(a.DisplayName)
+            ? $"{a.Rule} was downloading, so it is slowed to about {_engine.SlowKBps} KB/s on the backup. Click here to let it go at full speed."
+            : $"{a.Rule} was downloading, so it is blocked on the backup. Click here to unblock it.", ToolTipIcon.Warning, "Activity")); };
         // the daily data cap on the backup: a pop-up at 80 % and when it is reached (muted pop-ups are still in the log)
         _engine.BudgetAlert += (level, used, cap) => { if (!_stopping) _ui.BeginInvoke(() => Notify(level == BudgetLevel.Reached
             ? $"Daily data limit reached: {used / 1e6:0} MB of {cap / 1e6:0} MB used on {_backup} today." : $"{used / 1e6:0} MB of your {cap / 1e6:0} MB daily limit used on {_backup} today.", level == BudgetLevel.Reached ? ToolTipIcon.Warning : ToolTipIcon.Info)); };

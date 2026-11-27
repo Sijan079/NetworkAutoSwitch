@@ -506,6 +506,23 @@ static class SelfTest
         var gback = BackupPolicy.Parse(BackupPolicy.ToJson(gpol));
         Check("global: saved policy keeps defaults and leaves followers without numbers", gback.Global is { MbPerWindow: 2, WindowSec: 10 } && gback.UsesGlobal(gback.BackupRules[0]) && !gback.UsesGlobal(gback.BackupRules[1]) && gback.BackupRules[1].MbPerWindow == 8);
         Check("global: an old policy file with no defaults still loads (built-in defaults)", BackupPolicy.Parse(good).Global.MbPerWindow == 2);
+        // slow down instead of block
+        Check("slow: an old policy file blocks (slowKBps 0)", BackupPolicy.Parse(good).Global.SlowKBps == 0);
+        var spol = BackupPolicy.Parse(BackupPolicy.ToJson(new PolicyFile(new() { follow }, new WatchDefaults(2, 10, 5))));
+        Check("slow: slowKBps is saved and read back", spol.Global.SlowKBps == 5 && BackupPolicy.ToJson(spol).Contains("\"slowKBps\": 5"));
+        bool badSlow = false; try { BackupPolicy.Parse("{ \"defaults\": { \"slowKBps\": -1 }, \"backupRules\": [] }"); } catch (InvalidDataException) { badSlow = true; }
+        Check("slow: a negative slowKBps is rejected", badSlow);
+        Check("slow: the upload cap is the download target / AckRatio, never below the minimum",
+            DownloadGuard.UploadBitsFor(100) == 100 * 8000 / DownloadGuard.AckRatio && DownloadGuard.UploadBitsFor(1) == DownloadGuard.MinUploadBits);
+        var sa = new GuardAction(GuardKind.Block, "Bob's Game", @"C:\G\it's.exe", DownloadGuard.DisplayNameFor("Bob's Game", @"C:\G\it's.exe"));
+        var sc = DownloadGuard.SlowCommands(sa, new[] { System.Net.IPAddress.Parse("192.168.43.20"), System.Net.IPAddress.Parse("2001:db8::5") }, 10);
+        Check("slow: one QoS policy per address, scoped to that address, for that program, named after the block",
+            sc.Count == 2 && sc[0].Contains("-IPSrcPrefixMatchCondition '192.168.43.20/32'") && sc[1].Contains("-IPSrcPrefixMatchCondition '2001:db8::5/128'")
+            && sc[0].Contains("-AppPathNameMatchCondition 'it''s.exe'") && sc[0].Contains($"-Name '{sa.DisplayName.Replace("'", "''")}-1'")
+            && sc[0].Contains($"-ThrottleRateActionBitsPerSecond {DownloadGuard.UploadBitsFor(10)}"));
+        Check("slow: the unblock command also removes the slow-down policies (quoted)",
+            DownloadGuard.UnblockCommand(sa).Contains("Remove-NetQosPolicy") && DownloadGuard.UnblockCommand(sa).Contains($"StartsWith('{sa.DisplayName.Replace("'", "''")}-')"));
+        Check("slow: crash clean-up finds the slow-down policies (our prefix)", sa.DisplayName.StartsWith(BackupPolicy.Prefix));
         // manual override from the dashboard
         var og = new DownloadGuard(new[] { new AppRule("S", null, "watch", Exes: new[] { "s.exe" }, MbPerWindow: 1) });
         var ob = og.Record(@"C:\x\s.exe", 2_000_000, t0);

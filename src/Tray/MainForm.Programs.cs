@@ -59,7 +59,7 @@ sealed partial class MainForm
         {
             var since = DateTime.UtcNow - b.Since; if (since < TimeSpan.Zero) since = TimeSpan.Zero;
             string ago = Ago(since);
-            _blockedList.Items.Add(BlockedRow("blocked", b.Path, b.Rule, "Blocked " + ago, "for " + ago, b.DisplayName, selected.Contains("blocked|" + b.DisplayName)));
+            _blockedList.Items.Add(BlockedRow("blocked", b.Path, b.Rule, (_engine.IsSlowed(b.DisplayName) ? "Slowed " : "Blocked ") + ago, "for " + ago, b.DisplayName, selected.Contains("blocked|" + b.DisplayName)));
         }
         foreach (var a in allowed)
         {

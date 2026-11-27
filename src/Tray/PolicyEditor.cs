@@ -274,7 +274,7 @@ sealed class PolicyEditor : UserControl
     public void SetPolicy(PolicyFile p)
     {
         _loading = true;
-        _global.SetValues(p.Global.MbPerWindow, p.Global.WindowSec);
+        _global.SetValues(p.Global.MbPerWindow, p.Global.WindowSec, p.Global.SlowKBps);
         _rows.Clear(); _list.Items.Clear();
         foreach (var r in p.BackupRules)
             _rows.Add(new Row
@@ -384,6 +384,6 @@ sealed class PolicyEditor : UserControl
                     break;
             }
         }
-        return new PolicyFile(rules, new WatchDefaults(_global.MbValue(), _global.WindowSeconds()));
+        return new PolicyFile(rules, _global.Defaults());
     }
 }

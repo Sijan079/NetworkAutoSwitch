@@ -141,8 +141,34 @@ public class DownloadGuard
         $"New-NetFirewallRule -DisplayName {BackupPolicy.Q(a.DisplayName)} -Group {BackupPolicy.Q("NetAutoSwitch")} -Direction Outbound -Action Block " +
         $"-Program {BackupPolicy.Q(a.Path)} -InterfaceAlias {BackupPolicy.Q(backupAdapter)} | Out-Null";
 
+    /// <summary>Removes whatever stopped the program: its firewall block, or its slow-down QoS policies (one per address, all named DisplayName-N).</summary>
     public static string UnblockCommand(GuardAction a) =>
-        $"$r = Get-NetFirewallRule -DisplayName {BackupPolicy.Q(a.DisplayName)} -ErrorAction SilentlyContinue; if ($r) {{ $r | Remove-NetFirewallRule -ErrorAction Stop }}; exit 0";
+        $"$r = Get-NetFirewallRule -DisplayName {BackupPolicy.Q(a.DisplayName)} -ErrorAction SilentlyContinue; if ($r) {{ $r | Remove-NetFirewallRule -ErrorAction Stop }}; " +
+        $"$q = Get-NetQosPolicy -ErrorAction SilentlyContinue | Where-Object {{ $_.Name.StartsWith({BackupPolicy.Q(a.DisplayName + "-")}) }}; if ($q) {{ $q | Remove-NetQosPolicy -Confirm:$false -ErrorAction Stop }}; exit 0";
+
+    // ---- "slow down" instead of "block" ----
+    // Windows has no built-in download limit (QoS only shapes what a program SENDS). But a TCP download only moves while the
+    // receiving PC sends acknowledgements back: about one 40-60 byte packet per 2 full segments (~2.9 KB) received.
+    // Capping the program's upload on the protected adapter therefore caps its download too, at roughly 40-50x the upload cap.
+    // AckRatio is that factor, kept on the safe side (a lower ratio = a bigger upload allowance = a download a bit faster than asked).
+    public const int AckRatio = 40;
+    /// <summary>The smallest upload cap used: below this a single HTTP request (a few hundred bytes) would take seconds and the program could time out.</summary>
+    public const long MinUploadBits = 2_000;
+
+    /// <summary>The upload cap (bits per second) that should hold the program's download near <paramref name="kbps"/> kilobytes per second.</summary>
+    public static long UploadBitsFor(int kbps) => Math.Max(MinUploadBits, (long)kbps * 1000 * 8 / AckRatio);
+
+    /// <summary>QoS policies that slow the program down, one per address of the protected adapter (a policy matches ONE source prefix),
+    /// so its traffic on the main connection is never touched. IPv6 addresses are included: the firewall block covered them too.</summary>
+    public static List<string> SlowCommands(GuardAction a, IEnumerable<System.Net.IPAddress> localIps, int kbps)
+    {
+        long bits = UploadBitsFor(kbps);
+        string exe = System.IO.Path.GetFileName(a.Path);
+        return localIps.Select((ip, i) =>
+            $"New-NetQosPolicy -Name {BackupPolicy.Q($"{a.DisplayName}-{i + 1}")} -AppPathNameMatchCondition {BackupPolicy.Q(exe)} " +
+            $"-IPSrcPrefixMatchCondition {BackupPolicy.Q($"{ip}/{(ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 128 : 32)}")} " +
+            $"-ThrottleRateActionBitsPerSecond {bits} | Out-Null").ToList();
+    }
 }
 
 /// <summary>Reads per-process network bytes (down AND up) from Windows' own network events (ETW, no driver). Needs admin.

@@ -8,6 +8,9 @@ Every release must have its own `## [x.y.z]` section: the release workflow copie
 
 ## [Unreleased]
 
+### Added
+- **Slow down instead of block.** The Global Trigger has a new **Then Slow To** number (`slowKBps` in the policy). At 0 (the default) a watched program over the trigger is blocked, as before. Set it to a few KB/s and the program keeps downloading at about that speed instead, so launchers that do not resume a download by themselves keep their connection alive on the backup. Windows cannot cap downloads directly, so the app caps the program's upload on the protected connection, which slows the download with it; the speed is approximate. If that cannot be set up, the program is blocked as before. The Programs page shows such a program as *Slowed*.
+
 ## [0.3.2] - 2026-11-06
 
 ### Added

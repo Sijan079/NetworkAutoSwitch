@@ -639,11 +639,40 @@ public sealed class SwitchEngine
         if (g.Count > 0 && (g.Contains(a) || g.Contains(b)) && _guard.Record(path, bytes, now) is { } act) Task.Run(() => { Act(act); WatchdogBlocked?.Invoke(act); });
     }
 
+    readonly HashSet<string> _slowed = new();       // display names of the programs that are slowed down (not blocked) right now
+
+    /// <summary>True when this watchdog entry is slowed down rather than blocked (see WatchDefaults.SlowKBps).</summary>
+    public bool IsSlowed(string displayName) { lock (_slowed) return _slowed.Contains(displayName); }
+    /// <summary>What the watchdog does to a program over the trigger: 0 = block, otherwise slow its downloads to about this many KB/s.</summary>
+    public int SlowKBps => _policy.Global.SlowKBps;
+
     void Act(GuardAction a)
     {
-        Log($"  [watchdog] {a.Kind.ToString().ToUpper()} {a.Rule} ({a.Path})");
-        if (a.Kind != GuardKind.Block) { BackupPolicy.Run(new[] { DownloadGuard.UnblockCommand(a) }, false, Log); return; }
-        var targets = _watchAdapters.Count > 0 ? _watchAdapters : new List<string> { _bName };       // one block rule per protected adapter
+        if (a.Kind != GuardKind.Block)
+        {
+            Log($"  [watchdog] UNBLOCK {a.Rule} ({a.Path})");
+            lock (_slowed) _slowed.Remove(a.DisplayName);
+            BackupPolicy.Run(new[] { DownloadGuard.UnblockCommand(a) }, false, Log);
+            return;
+        }
+        var targets = _watchAdapters.Count > 0 ? _watchAdapters : new List<string> { _bName };       // one rule per protected adapter
+        int kbps = _policy.Global.SlowKBps;
+        if (kbps > 0)
+        {
+            // Every global address of the protected adapters (link-local ones carry no internet traffic and their "%scope" is no prefix).
+            var ips = targets.Select(AdapterProber.Find).Where(n => n is not null).SelectMany(n => n!.GetIPProperties().UnicastAddresses).Select(u => u.Address)
+                .Where(ip => ip.AddressFamily == AddressFamily.InterNetwork || (ip.AddressFamily == AddressFamily.InterNetworkV6 && !ip.IsIPv6LinkLocal))
+                .Distinct().ToList();
+            if (ips.Count > 0)
+            {
+                Log($"  [watchdog] SLOW {a.Rule} to about {kbps} KB/s ({a.Path})");
+                if (BackupPolicy.Run(DownloadGuard.SlowCommands(a, ips, kbps), false, Log) == 0) { lock (_slowed) _slowed.Add(a.DisplayName); return; }
+                BackupPolicy.Run(new[] { DownloadGuard.UnblockCommand(a) }, false, Log);       // half-made policies must not stay behind
+                Log("  [watchdog] slowing it down did not work, so it is blocked instead");
+            }
+            else Log("  [watchdog] cannot slow it down (the protected adapter has no address), so it is blocked instead");
+        }
+        Log($"  [watchdog] BLOCK {a.Rule} ({a.Path})");
         BackupPolicy.Run(targets.Select(t => DownloadGuard.BlockCommand(a, t)), false, Log);
     }
 

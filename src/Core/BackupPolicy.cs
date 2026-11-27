@@ -25,8 +25,13 @@ public record AppRule(string Name, string? Path, string Action, int Kbps = 0,
     }
 }
 
-/// <summary>The global trigger shared by every watch rule that doesn't set its own.</summary>
-public record WatchDefaults(double MbPerWindow = 2, int WindowSec = 10);
+/// <summary>The global trigger shared by every watch rule that doesn't set its own.
+/// SlowKBps: what happens when a program goes over it. 0 = block it (the firewall); more than 0 = slow its downloads to about
+/// that many kilobytes per second instead, so its connection stays alive (for launchers that do not resume a download by themselves).</summary>
+public record WatchDefaults(double MbPerWindow = 2, int WindowSec = 10, int SlowKBps = 0)
+{
+    public const int MaxSlowKBps = 1000;
+}
 
 public record PolicyFile(List<AppRule> BackupRules, WatchDefaults? Defaults = null)
 {
@@ -64,6 +69,8 @@ public static class BackupPolicy
         catch (JsonException e) { throw new InvalidDataException("Not valid JSON: " + e.Message); }
         if (p.BackupRules is null) throw new InvalidDataException("missing \"backupRules\" list");
         p = p with { BackupRules = CleanNames(p.BackupRules, log ?? Paths.AppendLog) };
+        if (p.Global.SlowKBps is < 0 or > WatchDefaults.MaxSlowKBps)
+            throw new InvalidDataException($"\"slowKBps\" must be 0 (block) to {WatchDefaults.MaxSlowKBps}");
         ApplyCommands(p, "validate");   // throws on bad rules
         return p;
     }

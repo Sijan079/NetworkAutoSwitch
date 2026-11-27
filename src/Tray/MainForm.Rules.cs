@@ -77,7 +77,7 @@ sealed partial class MainForm
         try
         {
             var p = BackupPolicy.Load(_policyPath);
-            var json = BackupPolicy.ToJson(new PolicyFile(p.BackupRules, new WatchDefaults(_global.MbValue(), _global.WindowSeconds())));
+            var json = BackupPolicy.ToJson(new PolicyFile(p.BackupRules, _global.Defaults()));
             BackupPolicy.Parse(json);
             File.Copy(_policyPath, _policyPath + ".bak", true);
             File.WriteAllText(_policyPath, json);

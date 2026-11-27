@@ -44,7 +44,7 @@ With only one connection there is no backup: the app keeps measuring and tells y
 
 ```json
 {
-  "defaults": { "mbPerWindow": 2, "windowSec": 10 },
+  "defaults": { "mbPerWindow": 2, "windowSec": 10, "slowKBps": 5 },
   "backupRules": [
     { "name": "Steam", "action": "watch", "exes": ["steam.exe"] },
     { "name": "HoYoPlay", "action": "watch", "folder": "C:\\Program Files\\HoYoPlay",
@@ -59,11 +59,20 @@ With only one connection there is no backup: the app keeps measuring and tells y
 
 | Part | Meaning |
 |---|---|
-| `defaults` | The **global trigger**: a watched program that receives more than `mbPerWindow` megabytes within `windowSec` seconds on the backup is blocked. Every watch rule uses it unless it has its own numbers. |
+| `defaults` | The **global trigger**: a watched program that receives more than `mbPerWindow` megabytes within `windowSec` seconds on the backup is stopped. Every watch rule uses it unless it has its own numbers. `slowKBps` says how: `0` (or left out) blocks the program; a number from 1 to 1000 slows its downloads to **about** that many KB/s instead, so the connection stays alive for launchers that do not resume a download by themselves. A slowed program still uses data (5 KB/s is about 18 MB an hour). See [slowing a download](#slowing-a-download). |
 | `watch` | Needs `exes` (file names, one per program). `folder` (one) or `folders` (several) is optional: use it when two launchers share a file name. `mbPerWindow` and `windowSec` are optional per-rule overrides. |
 | a **game bundle** | One `watch` rule for a game: its launcher, its updater **and the game itself**, with the launcher's folder and the game's folder in `folders`. Many games download their own data from the game, not from the launcher, so the game must be in the bundle. A watch rule only blocks while the program downloads faster than the trigger (2 MB per 10 s by default), so normal gameplay is not cut off. |
 | `block` | Needs `path`. Blocks that program on the backup adapter only. |
 | `throttle` | Needs `path` and `kbps`. Windows can only cap **uploads** this way. |
+
+### Slowing a download
+
+Windows has no built-in way to cap what a program **downloads**: its QoS policies only shape what a program sends. A TCP download, though, only moves while the PC sends small acknowledgements back (about one per 2.9 KB received), so the app caps the program's **upload** on the protected connection instead, at about 1/40 of the download speed you asked for (never below 2 kbit/s, so the program's own requests still get out). The download follows.
+
+- It is approximate: the real speed depends on the server and the delay of the connection. Check the Network Activity table and adjust the number.
+- It only applies to the protected connection (one QoS policy per address of that adapter); the program's traffic on the main connection is untouched.
+- If the slow-down cannot be set up (the QoS command fails, or the adapter has no address), the program is **blocked** instead, and the log says so.
+- *Allow* on the Programs page removes it the same way as a block, and everything is removed when the main connection returns or the app stops. When you move back to the main connection, the connection is still reset so the download continues over the main line.
 
 Saving from the window checks the file first, applies it at once, and refuses a file with a mistake (the error names the rule).
 `config/policy-test.json` is a tiny policy used by the test commands.
